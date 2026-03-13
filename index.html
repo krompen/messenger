@@ -1,0 +1,1202 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Мессенджер 2.0</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s;
+        }
+        
+        /* Тёмная тема для всего приложения */
+        body.dark-theme {
+            background: linear-gradient(135deg, #1a1a1a 0%, #2d2d2d 100%);
+        }
+        
+        body.dark-theme #chat-screen {
+            background: #2d2d2d;
+            color: #fff;
+        }
+        
+        /* ========== КРАСИВЫЙ ЭКРАН ВХОДА ========== */
+        .login-container {
+            width: 100%;
+            max-width: 450px;
+            padding: 20px;
+            animation: fadeIn 0.8s ease-out;
+        }
+        
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(30px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        
+        .login-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border-radius: 30px;
+            padding: 40px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            text-align: center;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .login-card::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: linear-gradient(
+                45deg,
+                transparent 30%,
+                rgba(255,255,255,0.1) 50%,
+                transparent 70%
+            );
+            animation: shine 6s infinite;
+        }
+        
+        @keyframes shine {
+            0% { transform: translateX(-100%) translateY(-100%) rotate(45deg); }
+            100% { transform: translateX(100%) translateY(100%) rotate(45deg); }
+        }
+        
+        .login-icon {
+            font-size: 80px;
+            margin-bottom: 20px;
+            animation: bounce 2s infinite;
+        }
+        
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+        
+        .login-title {
+            font-size: 32px;
+            font-weight: bold;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 10px;
+        }
+        
+        .login-subtitle {
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 16px;
+        }
+        
+        .input-group {
+            margin-bottom: 20px;
+            text-align: left;
+        }
+        
+        .input-label {
+            display: block;
+            margin-bottom: 8px;
+            color: #555;
+            font-weight: 500;
+        }
+        
+        .input-field {
+            width: 100%;
+            padding: 15px 20px;
+            border: 2px solid #e0e0e0;
+            border-radius: 15px;
+            font-size: 16px;
+            transition: all 0.3s;
+            background: white;
+        }
+        
+        .input-field:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }
+        
+        .login-btn {
+            width: 100%;
+            padding: 15px;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            border: none;
+            border-radius: 15px;
+            font-size: 18px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.3s, box-shadow 0.3s;
+            margin-top: 10px;
+        }
+        
+        .login-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.4);
+        }
+        
+        .test-user-section {
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 2px dashed #e0e0e0;
+        }
+        
+        .test-user-title {
+            color: #666;
+            margin-bottom: 15px;
+            font-size: 14px;
+        }
+        
+        .test-user-btn {
+            width: 100%;
+            padding: 12px;
+            background: linear-gradient(135deg, #f093fb, #f5576c);
+            color: white;
+            border: none;
+            border-radius: 15px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+        
+        .test-user-btn:hover {
+            transform: translateY(-2px);
+        }
+        
+        /* ========== ОСНОВНОЙ ЧАТ ========== */
+        #chat-screen {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            background: white;
+            max-width: 800px;
+            margin: 0 auto;
+            width: 100%;
+            border-radius: 0;
+            box-shadow: -5px 0 20px rgba(0,0,0,0.1);
+        }
+        
+        .hidden {
+            display: none !important;
+        }
+        
+        /* Шапка чата */
+        .chat-header {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            padding: 15px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        
+        .menu-btn {
+            background: rgba(255,255,255,0.2);
+            border: none;
+            color: white;
+            font-size: 24px;
+            cursor: pointer;
+            width: 45px;
+            height: 45px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background 0.3s;
+        }
+        
+        .menu-btn:hover {
+            background: rgba(255,255,255,0.3);
+        }
+        
+        .online-count {
+            background: rgba(255,255,255,0.2);
+            padding: 8px 16px;
+            border-radius: 30px;
+            font-size: 14px;
+        }
+        
+        /* Панель пользователей */
+        .users-panel {
+            background: #f8f9fa;
+            padding: 15px;
+            border-bottom: 1px solid #e0e0e0;
+            max-height: 120px;
+            overflow-y: auto;
+        }
+        
+        .users-list {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        
+        .user-badge {
+            background: #e4e6eb;
+            padding: 8px 16px;
+            border-radius: 30px;
+            font-size: 14px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            transition: all 0.3s;
+        }
+        
+        .user-badge:hover {
+            background: #d0d2d7;
+            transform: translateY(-2px);
+        }
+        
+        .user-badge.bot {
+            background: linear-gradient(135deg, #f093fb, #f5576c);
+            color: white;
+        }
+        
+        .user-badge.test {
+            background: linear-gradient(135deg, #4facfe, #00f2fe);
+            color: white;
+        }
+        
+        .user-badge::before {
+            content: '●';
+            color: #31a24c;
+            font-size: 12px;
+            margin-right: 5px;
+        }
+        
+        /* Сообщения */
+        #messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        
+        .message-wrapper {
+            display: flex;
+            margin-bottom: 5px;
+            animation: messageAppear 0.3s ease-out;
+        }
+        
+        @keyframes messageAppear {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        
+        .my-message-wrapper {
+            justify-content: flex-end;
+        }
+        
+        .message {
+            max-width: 70%;
+            padding: 12px 18px;
+            border-radius: 20px;
+            position: relative;
+            word-wrap: break-word;
+        }
+        
+        .other-message {
+            background: #f0f2f5;
+            border-bottom-left-radius: 5px;
+        }
+        
+        .my-message {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            border-bottom-right-radius: 5px;
+        }
+        
+        .system-message {
+            background: #e8f5e9;
+            color: #2e7d32;
+            text-align: center;
+            font-style: italic;
+            max-width: 90% !important;
+            margin: 0 auto;
+        }
+        
+        .bot-message {
+            background: #f3e5f5;
+            color: #7b1fa2;
+            border-left: 3px solid #9c27b0;
+        }
+        
+        .test-message {
+            background: #e1f5fe;
+            color: #01579b;
+            border-left: 3px solid #00bcd4;
+        }
+        
+        .message-sender {
+            font-size: 12px;
+            font-weight: 600;
+            margin-bottom: 4px;
+            color: #666;
+        }
+        
+        .my-message .message-sender {
+            color: rgba(255,255,255,0.9);
+        }
+        
+        .message-time {
+            font-size: 10px;
+            color: #999;
+            margin-top: 4px;
+            text-align: right;
+        }
+        
+        .my-message .message-time {
+            color: rgba(255,255,255,0.7);
+        }
+        
+        /* Форма отправки */
+        #message-form {
+            display: flex;
+            padding: 15px 20px;
+            gap: 10px;
+            background: white;
+            border-top: 1px solid #e0e0e0;
+        }
+        
+        #message-input {
+            flex: 1;
+            padding: 12px 18px;
+            border: 2px solid #e0e0e0;
+            border-radius: 30px;
+            font-size: 15px;
+            outline: none;
+            transition: all 0.3s;
+        }
+        
+        #message-input:focus {
+            border-color: #667eea;
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }
+        
+        #message-form button {
+            width: 50px;
+            height: 50px;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            border: none;
+            border-radius: 50%;
+            font-size: 20px;
+            cursor: pointer;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        #message-form button:hover {
+            transform: scale(1.1);
+        }
+        
+        /* Боковое меню */
+        .sidebar {
+            position: fixed;
+            top: 0;
+            left: -300px;
+            width: 280px;
+            height: 100vh;
+            background: white;
+            box-shadow: 2px 0 20px rgba(0,0,0,0.1);
+            transition: left 0.3s;
+            z-index: 1000;
+            overflow-y: auto;
+        }
+        
+        .sidebar.open {
+            left: 0;
+        }
+        
+        .sidebar-header {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            padding: 30px 20px;
+            text-align: center;
+        }
+        
+        .sidebar-header h3 {
+            font-size: 20px;
+            margin-bottom: 5px;
+        }
+        
+        .sidebar-header p {
+            font-size: 14px;
+            opacity: 0.9;
+        }
+        
+        .sidebar-menu {
+            padding: 20px;
+        }
+        
+        .menu-item {
+            padding: 15px;
+            margin-bottom: 5px;
+            border-radius: 12px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            transition: all 0.3s;
+            color: #333;
+        }
+        
+        .menu-item span:first-child {
+            font-size: 24px;
+            width: 30px;
+        }
+        
+        .menu-item:hover {
+            background: #f0f2f5;
+            transform: translateX(5px);
+        }
+        
+        .admin-section {
+            margin-top: 20px;
+            padding-top: 20px;
+            border-top: 2px solid #f0f0f0;
+        }
+        
+        .admin-section h4 {
+            color: #f44336;
+            margin-bottom: 10px;
+            padding-left: 15px;
+        }
+        
+        .overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.5);
+            display: none;
+            z-index: 999;
+            backdrop-filter: blur(3px);
+        }
+        
+        .overlay.show {
+            display: block;
+        }
+        
+        /* Диалоговые окна */
+        .dialog {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 2000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            animation: dialogAppear 0.3s ease-out;
+        }
+        
+        @keyframes dialogAppear {
+            from {
+                opacity: 0;
+                transform: scale(0.9);
+            }
+            to {
+                opacity: 1;
+                transform: scale(1);
+            }
+        }
+        
+        .dialog-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.5);
+            backdrop-filter: blur(3px);
+        }
+        
+        .dialog-content {
+            position: relative;
+            background: white;
+            border-radius: 25px;
+            width: 90%;
+            max-width: 400px;
+            max-height: 80vh;
+            overflow-y: auto;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+        
+        .dialog-header {
+            padding: 20px;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            border-radius: 25px 25px 0 0;
+        }
+        
+        .dialog-close {
+            background: rgba(255,255,255,0.2);
+            border: none;
+            color: white;
+            font-size: 20px;
+            cursor: pointer;
+            width: 35px;
+            height: 35px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .dialog-body {
+            padding: 20px;
+        }
+        
+        /* Кнопки */
+        .btn {
+            padding: 12px 20px;
+            border: none;
+            border-radius: 12px;
+            cursor: pointer;
+            margin: 5px;
+            font-size: 14px;
+            font-weight: 600;
+            transition: all 0.3s;
+        }
+        
+        .btn-danger {
+            background: #f44336;
+            color: white;
+        }
+        
+        .btn-success {
+            background: #4caf50;
+            color: white;
+        }
+        
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+        }
+        
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+        }
+        
+        /* Переключатель темы */
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 60px;
+            height: 34px;
+        }
+        
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+        
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #ccc;
+            transition: .4s;
+            border-radius: 34px;
+        }
+        
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 26px;
+            width: 26px;
+            left: 4px;
+            bottom: 4px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+        
+        input:checked + .slider {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+        }
+        
+        input:checked + .slider:before {
+            transform: translateX(26px);
+        }
+        
+        /* Аватар */
+        .avatar {
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 36px;
+            font-weight: bold;
+            margin: 0 auto 20px;
+        }
+        
+        /* Избранное */
+        .favorite-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .favorite-item:last-child {
+            border-bottom: none;
+        }
+        
+        /* Адаптация */
+        @media (max-width: 600px) {
+            .login-card {
+                padding: 30px 20px;
+            }
+            
+            .login-title {
+                font-size: 28px;
+            }
+            
+            .message {
+                max-width: 85%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- КРАСИВЫЙ ЭКРАН ВХОДА -->
+    <div id="login-screen" class="login-container">
+        <div class="login-card">
+            <div class="login-icon">💬</div>
+            <h1 class="login-title">Мессенджер 2.0</h1>
+            <p class="login-subtitle">Войдите, чтобы начать общение</p>
+            
+            <div class="input-group">
+                <label class="input-label">Ваше имя</label>
+                <input type="text" id="username-input" class="input-field" placeholder="Например: Анна, Алексей..." autocomplete="off">
+            </div>
+            
+            <button class="login-btn" onclick="login()">
+                <span>🚀</span> Войти в чат
+            </button>
+            
+            <!-- Тестовый персонаж -->
+            <div class="test-user-section">
+                <div class="test-user-title">🎮 Хотите протестировать?</div>
+                <button class="test-user-btn" onclick="loginAsTest()">
+                    <span>🧪</span> Войти как Тестер
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Экран чата -->
+    <div id="chat-screen" class="hidden">
+        <div class="chat-header">
+            <button class="menu-btn" onclick="toggleMenu()">☰</button>
+            <h2>💬 Мессенджер 2.0</h2>
+            <div class="online-count" id="online-count">0</div>
+        </div>
+        
+        <div class="users-panel">
+            <div class="users-list" id="users-list"></div>
+        </div>
+        
+        <ul id="messages"></ul>
+        
+        <form id="message-form" onsubmit="sendMessage(event)">
+            <input type="text" id="message-input" placeholder="Написать сообщение..." autocomplete="off">
+            <button type="submit">➤</button>
+        </form>
+    </div>
+    
+    <!-- Боковое меню -->
+    <div class="overlay" onclick="toggleMenu()"></div>
+    <div class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <h3 id="sidebar-username">Пользователь</h3>
+            <p id="sidebar-status">Онлайн</p>
+        </div>
+        <div class="sidebar-menu">
+            <div class="menu-item" onclick="showProfile()">
+                <span>👤</span> Профиль
+            </div>
+            <div class="menu-item" onclick="showFavorites()">
+                <span>⭐</span> Избранное
+            </div>
+            <div class="menu-item" onclick="showSettings()">
+                <span>⚙️</span> Настройки
+            </div>
+            <div class="menu-item" onclick="showUsers()">
+                <span>👥</span> Все пользователи
+            </div>
+            
+            <!-- Админ панель -->
+            <div id="admin-menu" style="display: none;" class="admin-section">
+                <h4>👑 Админ панель</h4>
+                <div class="menu-item" onclick="showBannedList()">
+                    <span>🔨</span> Забаненные
+                </div>
+                <div class="menu-item" onclick="showBotSettings()">
+                    <span>🤖</span> Управление ботом
+                </div>
+            </div>
+            
+            <div class="menu-item" onclick="logout()">
+                <span>🚪</span> Выйти
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let socket = null;
+        let username = '';
+        let isAdmin = false;
+        
+        // ========== ВХОД ==========
+        function login() {
+            username = document.getElementById('username-input').value.trim();
+            if (!username) {
+                alert('Введите имя!');
+                return;
+            }
+            connect();
+        }
+        
+        // Вход как тестовый персонаж
+        function loginAsTest() {
+            username = '🧪 Тестер_' + Math.floor(Math.random() * 1000);
+            connect();
+        }
+        
+        function connect() {
+            socket = io();
+            
+            socket.on('connect', function() {
+                socket.emit('new_user', { username: username });
+            });
+            
+            socket.on('banned', function(data) {
+                alert(`❌ ${data.reason}`);
+                location.reload();
+            });
+            
+            socket.on('message_history', function(messages) {
+                document.getElementById('messages').innerHTML = '';
+                messages.forEach(msg => {
+                    addMessage(msg.username, msg.message, msg.time, msg.username === username, msg.bot, msg.system);
+                });
+            });
+            
+            socket.on('new_message', function(data) {
+                addMessage(data.username, data.message, data.time, data.username === username, data.bot, data.system);
+                scrollToBottom();
+            });
+            
+            socket.on('user_list', function(users) {
+                updateUsersList(users);
+            });
+            
+            socket.on('admin_status', function(data) {
+                isAdmin = data.is_admin;
+                if (isAdmin) {
+                    document.getElementById('admin-menu').style.display = 'block';
+                }
+            });
+            
+            socket.on('banned_list', function(banned) {
+                showBannedDialog(banned);
+            });
+            
+            socket.on('admin_result', function(data) {
+                alert(data.message);
+            });
+            
+            document.getElementById('login-screen').classList.add('hidden');
+            document.getElementById('chat-screen').classList.remove('hidden');
+            
+            // Обновляем имя в боковом меню
+            document.getElementById('sidebar-username').textContent = username;
+        }
+        
+        // ========== СООБЩЕНИЯ ==========
+        function addMessage(msgUsername, msgText, msgTime, isMy, isBot, isSystem) {
+            const messagesList = document.getElementById('messages');
+            const wrapper = document.createElement('li');
+            wrapper.className = 'message-wrapper' + (isMy ? ' my-message-wrapper' : '');
+            
+            const messageDiv = document.createElement('div');
+            let msgClass = 'message ';
+            if (isMy) msgClass += 'my-message';
+            else if (isSystem) msgClass += 'system-message';
+            else if (isBot) msgClass += 'bot-message';
+            else if (msgUsername.includes('Тестер')) msgClass += 'test-message';
+            else msgClass += 'other-message';
+            
+            messageDiv.className = msgClass;
+            
+            let html = '';
+            if (!isMy && !isSystem) {
+                html += '<div class="message-sender">' + escapeHtml(msgUsername) + '</div>';
+            }
+            html += '<div>' + escapeHtml(msgText) + '</div>';
+            html += '<div class="message-time">' + (msgTime || getCurrentTime()) + '</div>';
+            
+            messageDiv.innerHTML = html;
+            wrapper.appendChild(messageDiv);
+            messagesList.appendChild(wrapper);
+        }
+        
+        function sendMessage(event) {
+            event.preventDefault();
+            const input = document.getElementById('message-input');
+            const message = input.value.trim();
+            if (!message) return;
+            
+            socket.emit('send_message', {
+                username: username,
+                message: message
+            });
+            input.value = '';
+        }
+        
+        // ========== ПОЛЬЗОВАТЕЛИ ==========
+        function updateUsersList(users) {
+            const usersList = document.getElementById('users-list');
+            const onlineCount = document.getElementById('online-count');
+            
+            usersList.innerHTML = '';
+            onlineCount.textContent = users.length + ' онлайн';
+            
+            users.forEach(user => {
+                const userDiv = document.createElement('div');
+                userDiv.className = 'user-badge';
+                if (user.includes('Бот')) userDiv.classList.add('bot');
+                if (user.includes('Тестер')) userDiv.classList.add('test');
+                userDiv.textContent = user;
+                userDiv.onclick = () => showUserMenu(user);
+                usersList.appendChild(userDiv);
+            });
+        }
+        
+        function showUserMenu(user) {
+            let content = `
+                <div style="text-align: center;">
+                    <div class="avatar" style="width: 60px; height: 60px; font-size: 24px; margin-bottom: 15px;">
+                        ${user[0]}
+                    </div>
+                    <h3 style="margin-bottom: 20px;">${user}</h3>
+                    <button class="btn btn-primary" onclick="addToFavorites('${user}')">
+                        <span>⭐</span> В избранное
+                    </button>
+            `;
+            
+            if (isAdmin && !user.includes('Бот')) {
+                content += `
+                    <button class="btn btn-danger" onclick="banUser('${user}')" style="margin-left: 10px;">
+                        <span>🔨</span> Забанить
+                    </button>
+                `;
+            }
+            
+            content += `</div>`;
+            showDialog('Действия', content);
+        }
+        
+        // ========== АДМИН ФУНКЦИИ ==========
+        function banUser(target) {
+            if (confirm(`Забанить ${target}?`)) {
+                socket.emit('admin_ban', {
+                    admin: username,
+                    target: target
+                });
+                closeDialog();
+            }
+        }
+        
+        function unbanUser(target) {
+            socket.emit('admin_unban', {
+                admin: username,
+                target: target
+            });
+            closeDialog();
+        }
+        
+        function showBannedList() {
+            socket.emit('admin_list_banned', username);
+            toggleMenu();
+        }
+        
+        function showBannedDialog(banned) {
+            let content = '<h3 style="margin-bottom: 15px;">Забаненные пользователи</h3>';
+            if (banned.length === 0) {
+                content += '<p style="text-align: center; color: #666;">Нет забаненных</p>';
+            } else {
+                banned.forEach(user => {
+                    content += `
+                        <div class="favorite-item">
+                            <span>${user}</span>
+                            <button class="btn btn-success" onclick="unbanUser('${user}')">Разбанить</button>
+                        </div>
+                    `;
+                });
+            }
+            showDialog('Управление банами', content);
+        }
+        
+        function showBotSettings() {
+            const content = `
+                <div style="text-align: center;">
+                    <div style="font-size: 50px; margin-bottom: 20px;">🤖</div>
+                    <h3>Виртуальный друг</h3>
+                    <p style="color: #666; margin: 15px 0;">Бот активен и отвечает на сообщения</p>
+                    <p style="color: #666;">⏱️ Отвечает каждые 30 секунд</p>
+                </div>
+            `;
+            showDialog('Настройки бота', content);
+            toggleMenu();
+        }
+        
+        // ========== ПРОФИЛЬ ==========
+        function showProfile() {
+            const savedProfile = JSON.parse(localStorage.getItem('profile') || '{}');
+            const status = savedProfile.status || 'Онлайн';
+            
+            const content = `
+                <div style="text-align: center;">
+                    <div class="avatar">
+                        ${username ? username[0].toUpperCase() : '?'}
+                    </div>
+                    <h3 style="margin-bottom: 10px;">${username}</h3>
+                    ${isAdmin ? '<p style="color: #f44336; margin-bottom: 10px;">👑 Администратор</p>' : ''}
+                    
+                    <div style="background: #f5f5f5; border-radius: 12px; padding: 15px; margin: 20px 0;">
+                        <p style="margin: 5px 0;"><strong>Статус:</strong> ${status}</p>
+                        <p style="margin: 5px 0;"><strong>Дата регистрации:</strong> ${new Date().toLocaleDateString()}</p>
+                    </div>
+                    
+                    <div style="margin-top: 20px;">
+                        <h4 style="margin-bottom: 10px;">Изменить статус:</h4>
+                        <input type="text" id="status-input" value="${status}" class="input-field" style="margin-bottom: 15px;">
+                        <button class="btn btn-primary" onclick="saveProfile()" style="width: 100%;">Сохранить</button>
+                    </div>
+                </div>
+            `;
+            showDialog('Профиль', content);
+            toggleMenu();
+        }
+        
+        function saveProfile() {
+            const newStatus = document.getElementById('status-input')?.value || 'Онлайн';
+            const profile = JSON.parse(localStorage.getItem('profile') || '{}');
+            profile.status = newStatus;
+            localStorage.setItem('profile', JSON.stringify(profile));
+            document.getElementById('sidebar-status').textContent = newStatus;
+            closeDialog();
+        }
+        
+        // ========== ИЗБРАННОЕ ==========
+        function showFavorites() {
+            let favorites = JSON.parse(localStorage.getItem('favorites') || '[]');
+            let content = '<div style="min-height: 200px;">';
+            
+            if (favorites.length === 0) {
+                content += '<p style="text-align: center; color: #666; padding: 30px;">Нет избранных контактов</p>';
+            } else {
+                favorites.forEach(fav => {
+                    content += `
+                        <div class="favorite-item">
+                            <span style="display: flex; align-items: center; gap: 10px;">
+                                <span class="avatar" style="width: 40px; height: 40px; font-size: 18px;">${fav[0]}</span>
+                                ${fav}
+                            </span>
+                            <button class="btn btn-danger" onclick="removeFromFavorites('${fav}')" style="padding: 5px 10px;">✖</button>
+                        </div>
+                    `;
+                });
+            }
+            content += '</div>';
+            showDialog('Избранное', content);
+            toggleMenu();
+        }
+        
+        function addToFavorites(user) {
+            let favorites = JSON.parse(localStorage.getItem('favorites') || '[]');
+            if (!favorites.includes(user)) {
+                favorites.push(user);
+                localStorage.setItem('favorites', JSON.stringify(favorites));
+                alert(user + ' добавлен в избранное');
+                closeDialog();
+            } else {
+                alert(user + ' уже в избранном');
+            }
+        }
+        
+        function removeFromFavorites(user) {
+            let favorites = JSON.parse(localStorage.getItem('favorites') || '[]');
+            favorites = favorites.filter(f => f !== user);
+            localStorage.setItem('favorites', JSON.stringify(favorites));
+            showFavorites();
+        }
+        
+        // ========== ВСЕ ПОЛЬЗОВАТЕЛИ ==========
+        function showUsers() {
+            const users = document.querySelectorAll('.user-badge');
+            let content = '<div style="min-height: 200px;">';
+            
+            users.forEach(user => {
+                content += `
+                    <div class="favorite-item">
+                        <span style="display: flex; align-items: center; gap: 10px;">
+                            <span class="avatar" style="width: 40px; height: 40px; font-size: 18px;">${user.textContent[0]}</span>
+                            ${user.textContent}
+                        </span>
+                        <button class="btn btn-primary" onclick="addToFavorites('${user.textContent}')" style="padding: 5px 15px;">⭐</button>
+                    </div>
+                `;
+            });
+            
+            content += '</div>';
+            showDialog('Все пользователи', content);
+            toggleMenu();
+        }
+        
+        // ========== НАСТРОЙКИ ==========
+        function showSettings() {
+            const isDark = document.body.classList.contains('dark-theme');
+            const content = `
+                <div>
+                    <div style="display: flex; align-items: center; justify-content: space-between; padding: 15px; border-bottom: 1px solid #eee;">
+                        <span style="display: flex; align-items: center; gap: 10px;">
+                            <span>🌙</span> Тёмная тема
+                        </span>
+                        <label class="switch">
+                            <input type="checkbox" ${isDark ? 'checked' : ''} onchange="toggleDarkTheme()">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                </div>
+            `;
+            showDialog('Настройки', content);
+            toggleMenu();
+        }
+        
+        function toggleDarkTheme() {
+            document.body.classList.toggle('dark-theme');
+            localStorage.setItem('darkTheme', document.body.classList.contains('dark-theme'));
+        }
+        
+        // ========== МЕНЮ ==========
+        function toggleMenu() {
+            document.getElementById('sidebar').classList.toggle('open');
+            document.querySelector('.overlay').classList.toggle('show');
+        }
+        
+        // ========== ДИАЛОГИ ==========
+        function showDialog(title, content) {
+            const oldDialog = document.querySelector('.dialog');
+            if (oldDialog) oldDialog.remove();
+            
+            const dialog = document.createElement('div');
+            dialog.className = 'dialog';
+            dialog.innerHTML = `
+                <div class="dialog-overlay" onclick="closeDialog()"></div>
+                <div class="dialog-content">
+                    <div class="dialog-header">
+                        <h3>${title}</h3>
+                        <button class="dialog-close" onclick="closeDialog()">✖</button>
+                    </div>
+                    <div class="dialog-body">
+                        ${content}
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(dialog);
+        }
+        
+        function closeDialog() {
+            const dialog = document.querySelector('.dialog');
+            if (dialog) dialog.remove();
+        }
+        
+        // ========== ВСПОМОГАТЕЛЬНЫЕ ==========
+        function getCurrentTime() {
+            const now = new Date();
+            return now.getHours().toString().padStart(2, '0') + ':' + 
+                   now.getMinutes().toString().padStart(2, '0');
+        }
+        
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+        
+        function scrollToBottom() {
+            const messagesList = document.getElementById('messages');
+            messagesList.scrollTop = messagesList.scrollHeight;
+        }
+        
+        function logout() {
+            if (socket) socket.disconnect();
+            location.reload();
+        }
+        
+        // Загружаем настройки
+        if (localStorage.getItem('darkTheme') === 'true') {
+            document.body.classList.add('dark-theme');
+        }
+    </script>
+</body>
+</html>

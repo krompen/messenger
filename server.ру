@@ -1,0 +1,282 @@
+from flask import Flask, send_from_directory, request
+from flask_socketio import SocketIO, emit
+import json
+import os
+from datetime import datetime
+import random
+import time
+
+app = Flask(__name__)
+app.config['SECRET_KEY'] = 'secret!'
+socketio = SocketIO(app, cors_allowed_origins="*")
+
+# ========== ДАННЫЕ ==========
+users = {}           # {sid: {'username': name, 'banned': bool, 'is_bot': bool}}
+messages = []
+banned_users = set()  # имена забаненных
+admins = ['admin']    # администраторы
+
+# Настройки бота
+BOT_NAME = "🤖 Виртуальный друг"
+BOT_ACTIVE = True
+bot_last_message = 0
+bot_message_delay = 30  # секунд между сообщениями бота
+
+# Файлы для сохранения
+USERS_FILE = "users.json"
+MESSAGES_FILE = "messages.json"
+BANNED_FILE = "banned.json"
+
+# ========== ФУНКЦИИ СОХРАНЕНИЯ ==========
+def save_users():
+    try:
+        with open(USERS_FILE, 'w', encoding='utf-8') as f:
+            json.dump(users, f, ensure_ascii=False, indent=2)
+    except:
+        pass
+
+def save_messages():
+    try:
+        with open(MESSAGES_FILE, 'w', encoding='utf-8') as f:
+            json.dump(messages[-200:], f, ensure_ascii=False, indent=2)
+    except:
+        pass
+
+def save_banned():
+    try:
+        with open(BANNED_FILE, 'w', encoding='utf-8') as f:
+            json.dump(list(banned_users), f, ensure_ascii=False, indent=2)
+    except:
+        pass
+
+def load_data():
+    global users, messages, banned_users
+    if os.path.exists(USERS_FILE):
+        try:
+            with open(USERS_FILE, 'r', encoding='utf-8') as f:
+                users = json.load(f)
+        except:
+            users = {}
+    if os.path.exists(MESSAGES_FILE):
+        try:
+            with open(MESSAGES_FILE, 'r', encoding='utf-8') as f:
+                messages = json.load(f)
+        except:
+            messages = []
+    if os.path.exists(BANNED_FILE):
+        try:
+            with open(BANNED_FILE, 'r', encoding='utf-8') as f:
+                banned_users = set(json.load(f))
+        except:
+            banned_users = set()
+
+load_data()
+
+# ========== ФУНКЦИИ БАНА ==========
+def is_banned(username):
+    return username in banned_users
+
+def ban_user(username, admin_name):
+    if username not in banned_users:
+        banned_users.add(username)
+        save_banned()
+        
+        # Отключаем всех пользователей с этим именем
+        for sid, user_data in list(users.items()):
+            if user_data.get('username') == username:
+                users.pop(sid, None)
+                socketio.emit('banned', {'reason': f'Забанен администратором {admin_name}'}, room=sid)
+                socketio.disconnect(sid)
+        
+        save_users()
+        
+        # Обновляем список для всех
+        user_list = [u.get('username') for u in users.values() if not u.get('banned')]
+        socketio.emit('user_list', user_list, broadcast=True)
+        
+        # Уведомление в чат
+        socketio.emit('new_message', {
+            'username': '⚡ Система',
+            'message': f'Пользователь {username} был забанен {admin_name}',
+            'time': datetime.now().strftime('%H:%M'),
+            'system': True
+        }, broadcast=True)
+        return True
+    return False
+
+def unban_user(username, admin_name):
+    if username in banned_users:
+        banned_users.discard(username)
+        save_banned()
+        
+        socketio.emit('new_message', {
+            'username': '⚡ Система',
+            'message': f'Пользователь {username} разбанен {admin_name}',
+            'time': datetime.now().strftime('%H:%M'),
+            'system': True
+        }, broadcast=True)
+        return True
+    return False
+
+# ========== ФУНКЦИИ БОТА ==========
+def get_bot_response():
+    responses = [
+        "Привет! Как дела?",
+        "Интересно...",
+        "А что ты думаешь об этом?",
+        "Я просто бот, но мне нравится с вами общаться 🤖",
+        "Классный чат!",
+        "А кто здесь главный?",
+        "Сегодня отличная погода для общения!",
+        "Расскажите что-нибудь интересное",
+        "Я слежу за этим чатом 👀",
+        "Продолжайте, я слушаю..."
+    ]
+    return random.choice(responses)
+
+def send_bot_message():
+    global bot_last_message
+    now = time.time()
+    if BOT_ACTIVE and now - bot_last_message > bot_message_delay and len(users) > 0:
+        bot_last_message = now
+        msg = get_bot_response()
+        msg_data = {
+            'username': BOT_NAME,
+            'message': msg,
+            'time': datetime.now().strftime('%H:%M'),
+            'bot': True
+        }
+        messages.append(msg_data)
+        save_messages()
+        socketio.emit('new_message', msg_data, broadcast=True)
+
+# ========== МАРШРУТЫ ==========
+@app.route('/')
+def index():
+    return send_from_directory('.', 'index.html')
+
+@socketio.on('connect')
+def handle_connect():
+    print(f'Client connected: {request.sid}')
+
+@socketio.on('disconnect')
+def handle_disconnect():
+    print(f'Client disconnected: {request.sid}')
+    if request.sid in users:
+        del users[request.sid]
+        save_users()
+        user_list = [u.get('username') for u in users.values()]
+        emit('user_list', user_list, broadcast=True)
+
+@socketio.on('new_user')
+def handle_new_user(data):
+    username = data.get('username', 'Unknown')
+    
+    # Проверяем бан
+    if is_banned(username):
+        emit('banned', {'reason': 'Вы забанены в этом чате'})
+        return
+    
+    # Сохраняем пользователя
+    users[request.sid] = {
+        'username': username,
+        'connected_at': datetime.now().isoformat(),
+        'banned': False
+    }
+    save_users()
+    
+    print(f'New user: {username} (sid: {request.sid})')
+    
+    # Отправляем списки
+    user_list = [u.get('username') for u in users.values()]
+    emit('user_list', user_list, broadcast=True)
+    emit('message_history', messages)
+    emit('admin_status', {'is_admin': username in admins})
+    
+    # Приветствие
+    time.sleep(1)
+    emit('new_message', {
+        'username': '⚡ Система',
+        'message': f'Добро пожаловать, {username}!',
+        'time': datetime.now().strftime('%H:%M'),
+        'system': True
+    })
+
+@socketio.on('send_message')
+def handle_message(data):
+    username = data.get('username', 'Unknown')
+    message = data.get('message', '')
+    
+    # Проверяем бан
+    if is_banned(username):
+        emit('banned', {'reason': 'Вы забанены и не можете писать'})
+        return
+    
+    msg_data = {
+        'username': username,
+        'message': message,
+        'time': datetime.now().strftime('%H:%M')
+    }
+    
+    messages.append(msg_data)
+    save_messages()
+    emit('new_message', msg_data, broadcast=True)
+    
+    # Бот отвечает
+    send_bot_message()
+
+# ========== АДМИН КОМАНДЫ ==========
+@socketio.on('admin_ban')
+def handle_admin_ban(data):
+    admin = data.get('admin')
+    target = data.get('target')
+    
+    if admin in admins:
+        if ban_user(target, admin):
+            emit('admin_result', {'success': True, 'message': f'{target} забанен'})
+        else:
+            emit('admin_result', {'success': False, 'message': 'Ошибка бана'})
+    else:
+        emit('admin_result', {'success': False, 'message': 'Недостаточно прав'})
+
+@socketio.on('admin_unban')
+def handle_admin_unban(data):
+    admin = data.get('admin')
+    target = data.get('target')
+    
+    if admin in admins:
+        if unban_user(target, admin):
+            emit('admin_result', {'success': True, 'message': f'{target} разбанен'})
+        else:
+            emit('admin_result', {'success': False, 'message': 'Ошибка'})
+    else:
+        emit('admin_result', {'success': False, 'message': 'Недостаточно прав'})
+
+@socketio.on('admin_list_banned')
+def handle_list_banned(admin):
+    if admin in admins:
+        emit('banned_list', list(banned_users))
+
+@socketio.on('admin_toggle_bot')
+def handle_toggle_bot(data):
+    global BOT_ACTIVE
+    admin = data.get('admin')
+    if admin in admins:
+        BOT_ACTIVE = data.get('active', True)
+        emit('admin_result', {'success': True, 'message': f'Бот {"включен" if BOT_ACTIVE else "выключен"}'})
+
+if __name__ == '__main__':
+    print("\n" + "="*60)
+    print("🚀 МЕССЕНДЖЕР 2.0 С АДМИНКОЙ ЗАПУЩЕН!")
+    print("📱 Чат: http://localhost:5000")
+    print("👑 Админ: admin")
+    print("🤖 Бот активен")
+    print("="*60 + "\n")
+    
+    socketio.run(
+        app,
+        host='0.0.0.0',
+        port=5000,
+        debug=True,
+        allow_unsafe_werkzeug=True
+    )
